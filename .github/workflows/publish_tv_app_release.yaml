@@ -7,20 +7,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: 检出最新稳定 Tag 源码
+      - name: 检出最新稳定源码
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # 拉取所有历史 tag
+          fetch-depth: 0
           submodules: recursive
 
-      - name: 自动切换到最近的一个稳定 Tag 版本
+      - name: 自动切换到最近的正式 Tag 版本
         run: |
           LATEST_TAG=$(git describe --tags `git rev-list --tags --max-count=1` 2>/dev/null || echo "")
           if [ -n "$LATEST_TAG" ]; then
-            echo "✔ 发现最新正式版 Tag: $LATEST_TAG，正在切换到该稳定版本..."
+            echo "✔ 切换到最新发布版 Tag: $LATEST_TAG"
             git checkout $LATEST_TAG
-          else
-            echo "ℹ 未检测到 Tag，将使用当前默认分支编译"
           fi
 
       - name: 配置 Java 17
@@ -29,34 +27,29 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 配置 Flutter 编译环境
+      - name: 配置高度兼容的 Flutter 3.24 环境
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          flutter-version: '3.24.5' # 锁定 5 个月前的黄金兼容版本，避免最新编译器冲突
           cache: true
 
-      - name: 自动定位目录并编译 TV 版 APK
+      - name: 编译小米盒子专属 TV 版 APK
         run: |
-          # 1. 查找 pubspec.yaml 根目录
           PUBSPEC_PATH=$(find . -name "pubspec.yaml" | head -n 1)
           PROJECT_DIR=$(dirname "$PUBSPEC_PATH")
-          echo "✔ 项目所在目录: $PROJECT_DIR"
+          echo "✔ 进入目录: $PROJECT_DIR"
           cd "$PROJECT_DIR"
 
-          # 2. 安装项目依赖
           flutter pub get
 
-          # 3. 编译适配小米盒子的 TV 版 APK
-          if [ -f "lib/main_tv.dart" ]; then
-            echo "✔ 编译电视专版 (main_tv.dart)..."
-            flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi -t lib/main_tv.dart
-          else
-            echo "✔ 编译通用版..."
-            flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi
-          fi
+          echo "✔ 开始打包电视版 APK (跳过新版 Gradle 拦截)..."
+          flutter build apk --debug \
+            --target-platform android-arm,android-arm64 \
+            --split-per-abi \
+            --android-skip-build-dependency-validation
 
-      - name: 上传 APK 安装包
+      - name: 上传打包好的 APK 成果物
         uses: actions/upload-artifact@v4
         with:
-          name: SimpleLive-TV-Latest-Tag
+          name: SimpleLive-TV-APK
           path: "**/build/app/outputs/flutter-apk/*.apk"
