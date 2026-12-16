@@ -6,6 +6,11 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # 核心修复点：强制指定在电视版 (simple_live_tv) 目录下执行所有命令
+    defaults:
+      run:
+        working-directory: simple_live_tv
+
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
@@ -22,18 +27,15 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: 安装项目依赖
+      - name: 安装电视版项目依赖
         run: flutter pub get
 
       - name: 编译小米盒子专属 TV 版 APK
-        # 核心修复点：
-        # 1. -t lib/main_tv.dart (指定电视版入口)
-        # 2. --debug (免除原作者签名密钥检查，小米盒子直接可用)
-        # 3. 针对 32 位电视盒子打包
-        run: flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi -t lib/main_tv.dart
+        # 针对 32 位小米盒子分包编译免签名版
+        run: flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi
 
-      - name: 上传 APK 成果物
+      - name: 上传打包好的 APK
         uses: actions/upload-artifact@v4
         with:
           name: SimpleLive-TV-APK
-          path: build/app/outputs/flutter-apk/*.apk
+          path: simple_live_tv/build/app/outputs/flutter-apk/*.apk
