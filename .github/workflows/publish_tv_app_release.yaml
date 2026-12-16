@@ -16,10 +16,10 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 配置 Flutter 3.24.5 黄金兼容版本
+      - name: 配置最新稳定版 Flutter 环境
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
+          channel: 'stable'
           cache: true
 
       - name: 编译小米盒子专属 32位 TV版 APK
