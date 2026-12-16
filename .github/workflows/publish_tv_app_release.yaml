@@ -16,17 +16,24 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 配置最新稳定版 Flutter 环境
+      - name: 配置 Flutter 3.24.5
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          flutter-version: '3.24.5'
           cache: true
 
-      - name: 编译小米盒子专属 32位 TV版 APK
+      - name: 锁定历史依赖并编译 32位 TV版 APK
         run: |
           cd simple_live_tv_app
-          flutter pub get
-          flutter build apk --debug --target-platform android-arm --split-per-abi --android-skip-build-dependency-validation
+          
+          # 核心修复：强制使用项目自带的历史锁定依赖，禁止自动升级到要求 Dart 3.6 的新库
+          flutter pub get --offline || flutter pub get --no-precompile
+
+          # 编译 32位 小米盒子专属包
+          flutter build apk --debug \
+            --target-platform android-arm \
+            --split-per-abi \
+            --android-skip-build-dependency-validation
 
       - name: 上传 APK 安装包
         uses: actions/upload-artifact@v4
