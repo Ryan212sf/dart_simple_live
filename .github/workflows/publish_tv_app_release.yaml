@@ -7,19 +7,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: 检出最新稳定源码
+      - name: 检出源码
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          submodules: recursive
-
-      - name: 自动切换到最近的正式 Tag 版本
-        run: |
-          LATEST_TAG=$(git describe --tags `git rev-list --tags --max-count=1` 2>/dev/null || echo "")
-          if [ -n "$LATEST_TAG" ]; then
-            echo "✔ 切换到最新发布版 Tag: $LATEST_TAG"
-            git checkout $LATEST_TAG
-          fi
 
       - name: 配置 Java 17
         uses: actions/setup-java@v4
@@ -27,37 +16,20 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 配置高度兼容的 Flutter 3.24 环境
+      - name: 配置 Flutter 3.24.5 黄金兼容版本
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.5'
           cache: true
 
-      - name: 自动定位入口并编译 TV 版 APK
+      - name: 编译小米盒子专属 32位 TV版 APK
         run: |
-          PUBSPEC_PATH=$(find . -name "pubspec.yaml" | head -n 1)
-          PROJECT_DIR=$(dirname "$PUBSPEC_PATH")
-          echo "✔ 进入目录: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
-
+          cd simple_live_tv_app
           flutter pub get
+          flutter build apk --debug --target-platform android-arm --split-per-abi --android-skip-build-dependency-validation
 
-          # 【核心修复】：全自动寻找真实入口文件 (比如 main_tv.dart 或 main.dart)
-          ENTRY_FILE=$(find lib -maxdepth 1 -name "main*.dart" | head -n 1)
-          if [ -z "$ENTRY_FILE" ]; then
-            ENTRY_FILE=$(find lib -maxdepth 1 -name "*.dart" | head -n 1)
-          fi
-          echo "✔ 成功锁定电视版入口文件为: $ENTRY_FILE"
-
-          echo "✔ 开始打包电视版 APK..."
-          flutter build apk --debug \
-            --target-platform android-arm,android-arm64 \
-            --split-per-abi \
-            --android-skip-build-dependency-validation \
-            -t "$ENTRY_FILE"
-
-      - name: 上传打包好的 APK 成果物
+      - name: 上传 APK 安装包
         uses: actions/upload-artifact@v4
         with:
           name: SimpleLive-TV-APK
-          path: "**/build/app/outputs/flutter-apk/*.apk"
+          path: simple_live_tv_app/build/app/outputs/flutter-apk/*.apk
