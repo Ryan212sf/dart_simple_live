@@ -6,14 +6,22 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # 核心修复点：强制指定在电视版 (simple_live_tv) 目录下执行所有命令
-    defaults:
-      run:
-        working-directory: simple_live_tv
-
     steps:
-      - name: 检出源码
+      - name: 检出最新稳定 Tag 源码
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 拉取所有历史 tag
+          submodules: recursive
+
+      - name: 自动切换到最近的一个稳定 Tag 版本
+        run: |
+          LATEST_TAG=$(git describe --tags `git rev-list --tags --max-count=1` 2>/dev/null || echo "")
+          if [ -n "$LATEST_TAG" ]; then
+            echo "✔ 发现最新正式版 Tag: $LATEST_TAG，正在切换到该稳定版本..."
+            git checkout $LATEST_TAG
+          else
+            echo "ℹ 未检测到 Tag，将使用当前默认分支编译"
+          fi
 
       - name: 配置 Java 17
         uses: actions/setup-java@v4
@@ -21,21 +29,34 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 配置 Flutter
+      - name: 配置 Flutter 编译环境
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
 
-      - name: 安装电视版项目依赖
-        run: flutter pub get
+      - name: 自动定位目录并编译 TV 版 APK
+        run: |
+          # 1. 查找 pubspec.yaml 根目录
+          PUBSPEC_PATH=$(find . -name "pubspec.yaml" | head -n 1)
+          PROJECT_DIR=$(dirname "$PUBSPEC_PATH")
+          echo "✔ 项目所在目录: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
 
-      - name: 编译小米盒子专属 TV 版 APK
-        # 针对 32 位小米盒子分包编译免签名版
-        run: flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi
+          # 2. 安装项目依赖
+          flutter pub get
 
-      - name: 上传打包好的 APK
+          # 3. 编译适配小米盒子的 TV 版 APK
+          if [ -f "lib/main_tv.dart" ]; then
+            echo "✔ 编译电视专版 (main_tv.dart)..."
+            flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi -t lib/main_tv.dart
+          else
+            echo "✔ 编译通用版..."
+            flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi
+          fi
+
+      - name: 上传 APK 安装包
         uses: actions/upload-artifact@v4
         with:
-          name: SimpleLive-TV-APK
-          path: simple_live_tv/build/app/outputs/flutter-apk/*.apk
+          name: SimpleLive-TV-Latest-Tag
+          path: "**/build/app/outputs/flutter-apk/*.apk"
