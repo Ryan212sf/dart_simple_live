@@ -10,13 +10,13 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@v4
 
-      - name: 配置 Java 环境
+      - name: 配置 Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: 配置 Flutter 环境
+      - name: 配置 Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
@@ -25,10 +25,14 @@ jobs:
       - name: 安装项目依赖
         run: flutter pub get
 
-      - name: 开始编译小米盒子专版 APK
-        run: flutter build apk --split-per-abi
+      - name: 编译小米盒子专属 TV 版 APK
+        # 核心修复点：
+        # 1. -t lib/main_tv.dart (指定电视版入口)
+        # 2. --debug (免除原作者签名密钥检查，小米盒子直接可用)
+        # 3. 针对 32 位电视盒子打包
+        run: flutter build apk --debug --target-platform android-arm,android-arm64 --split-per-abi -t lib/main_tv.dart
 
-      - name: 上传打包好的 APK
+      - name: 上传 APK 成果物
         uses: actions/upload-artifact@v4
         with:
           name: SimpleLive-TV-APK
