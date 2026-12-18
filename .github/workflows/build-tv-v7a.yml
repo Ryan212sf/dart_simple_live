@@ -1,0 +1,99 @@
+name: build-tv-v7a
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: '作者原仓库（用户名/仓库名）'
+        required: true
+        default: 'xiaoyaocz/dart_simple_live'
+        type: string
+      ref:
+        description: '要编译的 tag，例如 tv_1.2.3'
+        required: true
+        type: string
+
+jobs:
+  build-tv:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      # 1. 拉取 Fork 代码
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # 2. 从作者原仓库获取 tag 并切换
+      - name: Checkout upstream tag
+        run: |
+          git remote add upstream https://github.com/${{ inputs.upstream }}.git
+          git fetch upstream --tags --force
+          git checkout -f "refs/tags/${{ inputs.ref }}"
+          git submodule update --init --recursive
+          git log -1 --oneline
+
+      # 3. Java 环境
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      # 4. Flutter 环境
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.x'
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      # 5. 生成临时签名（替代作者的 secrets）
+      - name: Create temporary keystore
+        run: |
+          keytool -genkey -v \
+            -keystore "$RUNNER_TEMP/keystore.jks" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias key \
+            -storepass android123 -keypass android123 \
+            -dname "CN=Build, OU=Build, O=Build, L=City, S=State, C=CN"
+          echo "storeFile=$RUNNER_TEMP/keystore.jks" > simple_live_tv_app/android/key.properties
+          echo "storePassword=android123" >> simple_live_tv_app/android/key.properties
+          echo "keyPassword=android123" >> simple_live_tv_app/android/key.properties
+          echo "keyAlias=key" >> simple_live_tv_app/android/key.properties
+
+      # 6. 获取依赖
+      - name: Restore packages
+        run: |
+          cd simple_live_tv_app
+          flutter pub get
+
+      # 7. 只编译 32 位 armeabi-v7a
+      - name: Build APK
+        run: |
+          cd simple_live_tv_app
+          flutter build apk --release --target-platform android-arm --split-per-abi
+
+      - name: List output
+        run: ls -lh simple_live_tv_app/build/app/outputs/flutter-apk/
+
+      # 8. 上传到 Artifacts
+      - name: Upload APK to Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android_tv_v7a_${{ inputs.ref }}
+          path: simple_live_tv_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+
+      # 9. 发布到你自己 Fork 的 Releases
+      - name: Upload Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ inputs.ref }}
+          name: ${{ inputs.ref }} (armeabi-v7a)
+          body: "Android TV armeabi-v7a，源码版本 ${{ inputs.ref }}"
+          files: simple_live_tv_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
