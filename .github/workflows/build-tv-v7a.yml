@@ -83,22 +83,25 @@ jobs:
           echo "keyPassword=android123" >> simple_live_tv_app/android/key.properties
           echo "keyAlias=key" >> simple_live_tv_app/android/key.properties
           
-      - name: Pin old plugin versions
+      - name: Pin plugin versions
         run: |
           cd simple_live_tv_app
-          echo "---- before ----"
-          grep -n -A10 "^dependency_overrides:" pubspec.yaml || echo "(no overrides block)"
-          if grep -q "^dependency_overrides:" pubspec.yaml; then
-            if grep -q "^  screen_brightness_android:" pubspec.yaml; then
-              sed -i 's/^  screen_brightness_android:.*/  screen_brightness_android: 2.1.0/' pubspec.yaml
+          grep -q "^dependency_overrides:" pubspec.yaml || printf '\ndependency_overrides:\n' >> pubspec.yaml
+
+          set_override() {
+            name="$1"; ver="$2"
+            if awk -v n="$name:" '/^dependency_overrides:/{f=1;next} f&&/^[^ \t#]/{f=0} f&&$1==n{found=1} END{exit !found}' pubspec.yaml; then
+              sed -i "/^dependency_overrides:/,/^[^ #d]/ s/^  $name:.*/  $name: $ver/" pubspec.yaml
             else
-              sed -i '/^dependency_overrides:/a\  screen_brightness_android: 2.1.0' pubspec.yaml
+              sed -i "/^dependency_overrides:/a\\  $name: $ver" pubspec.yaml
             fi
-          else
-            printf '\ndependency_overrides:\n  screen_brightness_android: 2.1.0\n' >> pubspec.yaml
-          fi
-          echo "---- after ----"
-          grep -n -A10 "^dependency_overrides:" pubspec.yaml
+          }
+
+          set_override screen_brightness_android 2.1.0
+          set_override platform 3.1.5
+
+          echo "---- overrides ----"
+          grep -n -A12 "^dependency_overrides:" pubspec.yaml
           
       - name: Restore packages (lowest allowed versions)
         run: |
