@@ -86,12 +86,19 @@ jobs:
       - name: Pin old plugin versions
         run: |
           cd simple_live_tv_app
+          echo "---- before ----"
+          grep -n -A10 "^dependency_overrides:" pubspec.yaml || echo "(no overrides block)"
           if grep -q "^dependency_overrides:" pubspec.yaml; then
-            echo "pubspec 已有 dependency_overrides，需手动处理"
-            exit 1
+            if grep -q "^  screen_brightness_android:" pubspec.yaml; then
+              sed -i 's/^  screen_brightness_android:.*/  screen_brightness_android: 2.1.0/' pubspec.yaml
+            else
+              sed -i '/^dependency_overrides:/a\  screen_brightness_android: 2.1.0' pubspec.yaml
+            fi
+          else
+            printf '\ndependency_overrides:\n  screen_brightness_android: 2.1.0\n' >> pubspec.yaml
           fi
-          printf '\ndependency_overrides:\n  screen_brightness_android: 2.1.0\n' >> pubspec.yaml
-          tail -5 pubspec.yaml
+          echo "---- after ----"
+          grep -n -A10 "^dependency_overrides:" pubspec.yaml
           
       - name: Restore packages
         run: |
