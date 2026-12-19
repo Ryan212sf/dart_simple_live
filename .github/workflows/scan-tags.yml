@@ -1,0 +1,140 @@
+# 如何确认哪个旧版本适合你的盒子
+
+你的盒子是 Android 6（API 23），APK 的 `sdkVersion` 必须 ≤ 23。它取决于两点：
+
+1. 编译用的 Flutter 版本：约 3.32 及以下默认 minSdk 为 21，3.35 及以上为 24。
+2. 该 tag 的依赖在这个 Flutter 版本下能否解析成功。
+
+最准确的信息来源是**作者在每个 tag 里写的 workflow**，里面有当时使用的 `flutter-version`。下面用一个"扫描 workflow"一次列出所有 tag 的信息，不用手动一个个点开看。
+
+---
+
+## 第一步：新建扫描 workflow
+
+在 Fork 仓库新建文件 `.github/workflows/scan-tags.yml`：
+
+```yaml
+name: scan-tags
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: '作者原仓库'
+        required: true
+        default: 'xiaoyaocz/dart_simple_live'
+        type: string
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream tags
+        run: |
+          git remote add upstream https://github.com/${{ inputs.upstream }}.git
+          git fetch upstream --tags --force -q
+
+      - name: Scan TV tags
+        run: |
+          for t in $(git tag --sort=-creatordate | grep -i "tv" || true); do
+            echo "=============== $t  ($(git log -1 --format=%cd --date=short "$t"))"
+            echo -n "  tv_app  dart sdk : "; (git show "$t:simple_live_tv_app/pubspec.yaml" 2>/dev/null | grep -E '^\s+sdk:' | head -1) || true; echo
+            echo -n "  core    dart sdk : "; (git show "$t:simple_live_core/pubspec.yaml" 2>/dev/null | grep -E '^\s+sdk:' | head -1) || true; echo
+            echo -n "  flutter in CI    : "; 
+            for f in $(git ls-tree --name-only "$t" .github/workflows/ 2>/dev/null); do
+              git show "$t:$f" 2>/dev/null | grep -E 'flutter-version' | head -2 | tr '\n' ' ' || true
+            done
+            echo
+            echo -n "  minSdk           : "; (git show "$t:simple_live_tv_app/android/app/build.gradle.kts" 2>/dev/null || git show "$t:simple_live_tv_app/android/app/build.gradle" 2>/dev/null) | grep -E 'minSdk' | head -1 || true
+            echo
+          done
+```
+
+提交后，**Actions → scan-tags → Run workflow**，运行完点进去，展开 **Scan TV tags** 步骤，会得到类似这样的列表：
+
+```
+=============== tv_v1.5.0  (2025-03-01)
+  tv_app  dart sdk :   sdk: ">=3.1.2 <4.0.0"
+  core    dart sdk :   sdk: ">=3.5.0 <4.0.0"
+  flutter in CI    : flutter-version: "3.27.x"
+  minSdk           :   minSdk = flutter.minSdkVersion
+```
+
+---
+
+## 第二步：挑选候选 tag
+
+筛选规则：
+
+| 条件 | 判断 |
+|---|---|
+| `flutter in CI` ≤ 3.32 | 符合，用这个 Flutter 版本编译，默认 minSdk 是 21 |
+| `flutter in CI` ≥ 3.35 | 不符合，会得到 24 |
+| `minSdk` 写死数字且 > 23 | 不符合 |
+| CI 里没写具体版本 | 看 `core dart sdk` 和 `tv_app dart sdk` 中较高的一个，按下表换算 |
+
+| Dart 要求 | Flutter |
+|---|---|
+| 3.5.x | 3.24.x |
+| 3.6.x | 3.27.x |
+| 3.7.x | 3.29.x |
+| 3.8.x | 3.32.x |
+
+在符合条件的 tag 里，先选**最新的一个**，这是功能最多且兼容的版本。
+
+---
+
+## 第三步：编译并验证
+
+沿用上一版 `build-tv-v7a.yml`，运行时填写：
+
+| 项目 | 填写 |
+|---|---|
+| ref | 候选 tag |
+| flutter_version | 扫描结果里的 Flutter 版本，如 `3.27.x` |
+| min_sdk | **留空** |
+
+编译完成后看 **Check minSdk of built APK** 步骤：
+
+- `sdkVersion:'21'` 或 `'23'`：可以安装，往下走。
+- `sdkVersion:'24'`：不行，换更旧的 tag 或 Flutter。
+
+---
+
+## 第四步：安装并实测
+
+```bash
+adb install -r app-armeabi-v7a-release.apk
+adb shell am start -n 包名/.MainActivity
+```
+
+用 adb 安装时，如果提示签名冲突，先 `adb uninstall 包名`。
+
+打开后闪退的话抓日志：
+```bash
+adb logcat -c
+adb logcat | findstr -i "AndroidRuntime flutter FATAL"
+```
+
+结果的处理：
+
+- **正常运行**：这就是你的版本，可以再试更新一些的 tag，找到最新能用的。
+- **安装失败 `OLDER_SDK`**：回第二步，换更旧的 tag。
+- **闪退**：把 logcat 发给我，再决定换哪个版本。
+
+---
+
+## 可能遇到的问题
+
+1. **太旧的 tag 没有 `simple_live_tv_app` 目录**（TV 版本是后来才独立出来的）。编译时会在"Create temporary keystore"步骤报找不到目录，说明那个 tag 不适用，换新一点的。
+2. **Flutter 3.10 以前**（较早期版本）需要 JDK 11，而 workflow 用的是 JDK 17，会报 Gradle 相关错误。遇到时告诉我 tag 和 Flutter 版本，我调整 Java 版本。
+3. **`dev_` 开头的 tag** 多为测试版，同等条件下优先选无 `dev_` 的。
+4. **旧版本某些在线功能可能失效**，例如直播平台接口有变动，旧版本可能无法播放某些平台。这是用旧版本的代价。
+
+---
+
+先运行扫描 workflow，把输出结果（或其中几个 tag 的信息）贴给我，我帮你直接挑出最合适的 tag 和 Flutter 版本。
