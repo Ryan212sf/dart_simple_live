@@ -100,11 +100,19 @@ jobs:
           echo "---- after ----"
           grep -n -A10 "^dependency_overrides:" pubspec.yaml
           
-      - name: Restore packages
+      - name: Restore packages (lowest allowed versions)
         run: |
           cd simple_live_tv_app
-          flutter pub get
-
+          flutter pub downgrade
+          
+      - name: Bump Kotlin version
+        run: |
+          cd simple_live_tv_app/android
+          sed -i -E "s/(ext\.kotlin_version *= *)['\"][0-9.]+['\"]/\1'1.8.22'/" build.gradle || true
+          sed -i -E 's/(id "org\.jetbrains\.kotlin\.android" version )"[0-9.]+"/\1"1.8.22"/' settings.gradle 2>/dev/null || true
+          grep -n "kotlin" build.gradle settings.gradle 2>/dev/null || true
+          ls ../pubspec.lock 2>/dev/null || echo "no pubspec.lock"
+      
       - name: Build APK
         run: |
           cd simple_live_tv_app
