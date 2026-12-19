@@ -9,8 +9,18 @@ on:
         default: 'xiaoyaocz/dart_simple_live'
         type: string
       ref:
-        description: '要编译的 tag，例如 tv_1.2.3'
+        description: '要编译的 tag'
         required: true
+        type: string
+      flutter_version:
+        description: 'Flutter 版本，如 3.38.x / 3.29.x / 3.27.x / 3.24.x'
+        required: true
+        default: '3.38.x'
+        type: string
+      min_sdk:
+        description: '强制 minSdk（留空不改；盒子是 Android 6 填 23）'
+        required: false
+        default: ''
         type: string
 
 jobs:
@@ -20,13 +30,11 @@ jobs:
       contents: write
 
     steps:
-      # 1. 拉取 Fork 代码
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 2. 从作者原仓库获取 tag 并切换
       - name: Checkout upstream tag
         run: |
           git remote add upstream https://github.com/${{ inputs.upstream }}.git
@@ -35,25 +43,33 @@ jobs:
           git submodule update --init --recursive
           git log -1 --oneline
 
-      # 3. Java 环境
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: zulu
           java-version: '17'
 
-      # 4. Flutter 环境
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.x'
+          flutter-version: ${{ inputs.flutter_version }}
           channel: stable
           cache: true
 
       - name: Flutter version
         run: flutter --version
 
-      # 5. 生成临时签名（替代作者的 secrets）
+      - name: Override minSdk (optional)
+        if: ${{ inputs.min_sdk != '' }}
+        run: |
+          cd simple_live_tv_app/android/app
+          F=$(ls build.gradle.kts build.gradle 2>/dev/null | head -1)
+          echo "File: $F"
+          grep -n "minSdk" "$F" || true
+          sed -i -E 's/minSdk(Version)?[[:space:]]*=?[[:space:]]*(flutter\.minSdkVersion|[0-9]+)/minSdk = ${{ inputs.min_sdk }}/' "$F"
+          echo "--- after ---"
+          grep -n "minSdk" "$F" || true
+
       - name: Create temporary keystore
         run: |
           keytool -genkey -v \
@@ -67,33 +83,31 @@ jobs:
           echo "keyPassword=android123" >> simple_live_tv_app/android/key.properties
           echo "keyAlias=key" >> simple_live_tv_app/android/key.properties
 
-      # 6. 获取依赖
       - name: Restore packages
         run: |
           cd simple_live_tv_app
           flutter pub get
 
-      # 7. 只编译 32 位 armeabi-v7a
       - name: Build APK
         run: |
           cd simple_live_tv_app
           flutter build apk --release --target-platform android-arm --split-per-abi
 
-      - name: List output
-        run: ls -lh simple_live_tv_app/build/app/outputs/flutter-apk/
+      - name: Check minSdk of built APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/aapt dump badging simple_live_tv_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk | grep -E "sdkVersion|targetSdkVersion|native-code"
 
-      # 8. 上传到 Artifacts
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android_tv_v7a_${{ inputs.ref }}
           path: simple_live_tv_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
 
-      # 9. 发布到你自己 Fork 的 Releases
       - name: Upload Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ inputs.ref }}
+          tag_name: build-${{ inputs.ref }}-sdk${{ inputs.min_sdk }}
           name: ${{ inputs.ref }} (armeabi-v7a)
-          body: "Android TV armeabi-v7a，源码版本 ${{ inputs.ref }}"
+          body: "Android TV armeabi-v7a，源码 ${{ inputs.ref }}，Flutter ${{ inputs.flutter_version }}，minSdk 覆盖：${{ inputs.min_sdk }}"
           files: simple_live_tv_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
