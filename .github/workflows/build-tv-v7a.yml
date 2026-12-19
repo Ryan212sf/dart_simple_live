@@ -82,7 +82,17 @@ jobs:
           echo "storePassword=android123" >> simple_live_tv_app/android/key.properties
           echo "keyPassword=android123" >> simple_live_tv_app/android/key.properties
           echo "keyAlias=key" >> simple_live_tv_app/android/key.properties
-
+          
+      - name: Pin old plugin versions
+        run: |
+          cd simple_live_tv_app
+          if grep -q "^dependency_overrides:" pubspec.yaml; then
+            echo "pubspec 已有 dependency_overrides，需手动处理"
+            exit 1
+          fi
+          printf '\ndependency_overrides:\n  screen_brightness_android: 2.1.0\n' >> pubspec.yaml
+          tail -5 pubspec.yaml
+          
       - name: Restore packages
         run: |
           cd simple_live_tv_app
